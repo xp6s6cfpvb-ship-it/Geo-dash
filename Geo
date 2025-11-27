@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>Mini Geometry Dash</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="game"></canvas>
+    <div id="ui">
+      <div id="score">Score: 0</div>
+      <div id="instructions">Tap / Click / Space to jump</div>
+      <div id="overlay" class="hidden">
+        <div id="message"></div>
+        <button id="restartBtn">Restart</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
+:root{
+  --bg:#081229;
+  --ground:#1db954;
+  --accent:#ffcc00;
+  --tile:#2b2b2b;
+  --text:#e6eef8;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html,body{ height:100%; margin:0; font-family:system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:var(--bg); color:var(--text); }
+#game-wrap{ max-width:1000px; margin:0 auto; padding:12px; display:flex; align-items:center; justify-content:center; height:100vh; }
+canvas#game{ width:100%; height:75vh; background: linear-gradient(180deg,#061026 0%, #0b2a45 100%); border-radius:10px; display:block; box-shadow: 0 8px 30px rgba(0,0,0,0.6); }
+#ui{ position: absolute; top:18px; left:18px; right:18px; pointer-events:none; }
+#score{ font-weight:700; font-size:18px; background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:8px; display:inline-block; pointer-events:auto; }
+#instructions{ position: absolute; right:18px; top:18px; background:rgba(0,0,0,0.15); padding:8px 12px; border-radius:8px; pointer-events:auto; font-size:14px; }
+
+#overlay{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:auto; }
+#overlay.hidden{ display:none; }
+#overlay > div{ text-align:center; background:rgba(6,10,18,0.85); padding:22px; border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,0.6); }
+#message{ font-size:20px; margin-bottom:12px; }
+#restartBtn{ background:var(--accent); border:0; padding:10px 18px; border-radius:8px; font-weight:700; cursor:pointer; }
+#restartBtn:active{ transform:translateY(1px); }
+@media (max-width:600px){
+  canvas#game{ height:70vh; }
+  #score{ font-size:16px; }
+}
+// Mini Geometry Dash clone
+// Author: ChatGPT (for you)
+// Works on mobile: tap / touch to jump.
+
+(() => {
+  const canvas = document.getElementById('game');
+  const scoreEl = document.getElementById('score');
+  const overlay = document.getElementById('overlay');
+  const message = document.getElementById('message');
+  const restartBtn = document.getElementById('restartBtn');
+
+  // Resize canvas for crisp drawing (devicePixelRatio aware)
+  function fitCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const dpi = Math.max(1, window.devicePixelRatio || 1);
+    canvas.width = Math.floor(rect.width * dpi);
+    canvas.height = Math.floor(rect.height * dpi);
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
+    ctx.setTransform(dpi, 0, 0, dpi, 0, 0);
+  }
+
+  const ctx = canvas.getContext('2d');
+
+  // Game state
+  let width, height;
+  function updateWH() {
+    width = canvas.width / (window.devicePixelRatio || 1);
+    height = canvas.height / (window.devicePixelRatio || 1);
+  }
+
+  // Player physics
+  const player = {
+    x: 60,
+    y: 0,
+    w: 36,
+    h: 36,
+    vy: 0,
+    jumpVel: -9.5,
+    onGround: false,
+    color: '#ff3b3b'
+  };
+
+  // Ground
+  const groundHeight = 60;
+
+  // Obstacles
+  let obstacles = [];
+  let obstacleTimer = 0;
+  let obstacleInterval = 90; // frames
+  let speed = 4; // world speed
+
+  // Score
+  let score = 0;
+  let running = true;
+  let gameOver = false;
+  let frameCount = 0;
+
+  // Controls
+  let inputPressed = false;
+
+  // Initialize
+  function reset() {
+    obstacles = [];
+    obstacleTimer = 0;
+    obstacleInterval = 90;
+    speed = 4;
+    score = 0;
+    frameCount = 0;
+    running = true;
+    gameOver = false;
+    player.y = height - groundHeight - player.h;
+    player.vy = 0;
+    player.onGround = true;
+    hideOverlay();
+  }
+
+  function spawnObstacle() {
+    const minH = 20;
+    const maxH = Math.min(140, height/2);
+    const h = Math.floor(minH + Math.random() * (maxH - minH));
+    const w = Math.floor(18 + Math.random() * 40);
+    const y = height - groundHeight - h;
+    obstacles.push({ x: width + 20, y, w, h, color: '#2ed573' });
+  }
+
+  // Collision
+  function rectsOverlap(a, b) {
+    return !(a.x + a.w < b.x || a.x > b.x + b.w || a.y + a.h < b.y || a.y > b.y + b.h);
+  }
+
+  function update() {
+    if (!running) return;
+
+    frameCount++;
+    // spawn obstacles
+    obstacleTimer++;
+    // gradually make interval smaller to increase difficulty
+    if (frameCount % 600 === 0 && obstacleInterval > 60) obstacleInterval -= 6;
+
+    if (obstacleTimer > obstacleInterval) {
+      spawnObstacle();
+      obstacleTimer = 0;
+    }
+
+    // Increase speed and score with time
+    speed += 0.0008;
+    score += 0.1 + speed * 0.02;
+
+    // Player physics
+    const gravity = 0.6;
+    player.vy += gravity;
+    player.y += player.vy;
+
+    // ground collision
+    const groundY = height - groundHeight - player.h;
+    if (player.y >= groundY) {
+      player.y = groundY;
+      player.vy = 0;
+      player.onGround = true;
+    } else {
+      player.onGround = false;
+    }
+
+    // obstacles movement
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const ob = obstacles[i];
+      ob.x -= speed;
+      // remove off screen
+      if (ob.x + ob.w < -40) obstacles.splice(i, 1);
+    }
+
+    // check collision
+    const pBox = { x: player.x, y: player.y, w: player.w, h: player.h };
+    for (const ob of obstacles) {
+      if (rectsOverlap(pBox, ob)) {
+        endGame();
+        break;
+      }
+    }
+  }
+
+  function draw() {
+    // clear
+    ctx.clearRect(0, 0, width, height);
+
+    // background gradient
+    const g = ctx.createLinearGradient(0, 0, 0, height);
+    g.addColorStop(0, '#061026');
+    g.addColorStop(1, '#0b2a45');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, height);
+
+    // ground tiles
+    const tileW = 40;
+    ctx.fillStyle = '#173a2f';
+    for (let x = -((frameCount * speed) % tileW); x < width + tileW; x += tileW) {
+      ctx.fillRect(x, height - groundHeight, tileW - 6, groundHeight);
+    }
+
+    // obstacles
+    for (const ob of obstacles) {
+      ctx.fillStyle = ob.color;
+      roundRect(ctx, ob.x, ob.y, ob.w, ob.h, 6, true, false);
+    }
+
+    // player (square)
+    ctx.fillStyle = player.color;
+    roundRect(ctx, player.x, player.y, player.w, player.h, 6, true, false);
+
+    // little shadow under player
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    const shadowW = player.w * (1 - Math.min(0.35, (player.vy / 30)));
+    ctx.fillRect(player.x + 6, height - groundHeight + 6, shadowW, 6);
+
+    // score (drawn on canvas as backup)
+    ctx.font = '14px system-ui, -apple-system, Roboto, Arial';
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.textAlign = 'right';
+    ctx.fillText('Distance: ' + Math.floor(score), width - 12, 24);
+  }
+
+  function loop() {
+    if (!running) return;
+    update();
+    draw();
+    frameId = requestAnimationFrame(loop);
+    // update DOM score occasionally (less frequently than animation)
+    if (frameCount % 6 === 0) scoreEl.textContent = 'Score: ' + Math.floor(score);
+  }
+
+  function endGame() {
+    running = false;
+    gameOver = true;
+    cancelAnimationFrame(frameId);
+    showOverlay('Game Over\nScore: ' + Math.floor(score));
+  }
+
+  // utilities
+  function roundRect(ctx, x, y, w, h, r) {
+    if (w < 2 * r) r = w / 2;
+    if (h < 2 * r) r = h / 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function showOverlay(text) {
+    message.innerText = text;
+    overlay.classList.remove('hidden');
+  }
+  function hideOverlay() {
+    overlay.classList.add('hidden');
+  }
+
+  // input: jump
+  function doJump() {
+    if (gameOver) return;
+    if (player.onGround) {
+      player.vy = player.jumpVel;
+      player.onGround = false;
+    } else {
+      // allow a small double-jump if you want — commented out for classic feel
+      // if (player.vy > -14) player.vy = player.jumpVel;
+    }
+  }
+
+  // Input handlers (mouse, keyboard, touch)
+  canvas.addEventListener('mousedown', (e) => { e.preventDefault(); inputPressed = true; doJump(); });
+  canvas.addEventListener('touchstart', (e) => { e.preventDefault(); inputPressed = true; doJump(); }, {passive:false});
+  window.addEventListener('mouseup', () => { inputPressed = false; });
+  window.addEventListener('touchend', () => { inputPressed = false; });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      if (gameOver) restart(); else doJump();
+    }
+  });
+
+  restartBtn.addEventListener('click', () => restart());
+
+  function restart() {
+    reset();
+    fitCanvas();
+    updateWH();
+    frameId = requestAnimationFrame(loop);
+  }
+
+  // resize handling
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      fitCanvas();
+      updateWH();
+      // keep player on ground at new size
+      player.y = Math.min(player.y, height - groundHeight - player.h);
+    }, 60);
+  });
+
+  // initial setup
+  let frameId;
+  fitCanvas();
+  updateWH();
+  reset();
+  frameId = requestAnimationFrame(loop);
+
+  // For small screens, scale player & obstacles a bit
+  function adaptToScreen() {
+    const minW = Math.min(window.innerWidth, 900);
+    const scale = Math.max(0.7, Math.min(1.0, minW / 900));
+    player.w = 36 * scale;
+    player.h = 36 * scale;
+  }
+  adaptToScreen();
+  window.addEventListener('resize', adaptToScreen);
+
+  // Show controls hint for first run
+  setTimeout(() => {
+    showOverlay('Tap or press Space to jump!\nAvoid obstacles to score distance.');
+    // auto-hide after 1.6s
+    setTimeout(() => {
+      if (!gameOver) hideOverlay();
+    }, 1600);
+  }, 400);
+})();
